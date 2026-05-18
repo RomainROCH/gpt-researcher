@@ -12,6 +12,10 @@ class TestBraveSearch(unittest.TestCase):
     def test_search_normalizes_brave_results(self, mock_get):
         response = MagicMock()
         response.status_code = 200
+        response.headers = {
+            "x-ratelimit-remaining": "48",
+            "x-ratelimit-reset": "11148663",
+        }
         response.json.return_value = {
             "web": {
                 "results": [
@@ -42,6 +46,8 @@ class TestBraveSearch(unittest.TestCase):
         self.assertNotIn("extra_snippets", kwargs["params"])
         self.assertEqual(kwargs["timeout"], 15)
         self.assertEqual(kwargs["headers"]["X-Subscription-Token"], "test-brave-key")
+        self.assertEqual(retriever.last_rate_limit_remaining, "48")
+        self.assertEqual(retriever.last_rate_limit_reset, "11148663")
 
     @patch.dict("os.environ", {"BRAVE_API_KEY": "test-brave-key"}, clear=False)
     @patch("gpt_researcher.retrievers.brave.brave.time.sleep")

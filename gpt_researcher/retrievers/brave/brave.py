@@ -27,6 +27,11 @@ class BraveSearch:
         self.query_domains = query_domains or None
         self.base_url = "https://api.search.brave.com/res/v1/web/search"
         self.api_key = self.get_api_key()
+        self.last_response_headers = {}
+        self.last_rate_limit_remaining = None
+        self.last_rate_limit_reset = None
+        self.last_status_code = None
+        self.last_error = None
 
     def get_api_key(self):
         """Get the Brave Search API key."""
@@ -57,6 +62,7 @@ class BraveSearch:
         }
 
         last_error = None
+        self.last_error = None
         for attempt, delay in enumerate((0, 1, 2), start=1):
             if delay:
                 time.sleep(delay)
@@ -72,6 +78,11 @@ class BraveSearch:
                 last_error = exc
                 break
 
+            self.last_status_code = response.status_code
+            self.last_response_headers = dict(response.headers)
+            self.last_rate_limit_remaining = response.headers.get("x-ratelimit-remaining")
+            self.last_rate_limit_reset = response.headers.get("x-ratelimit-reset")
+
             if response.status_code == 429 and attempt < 3:
                 last_error = requests.HTTPError("429 Too Many Requests", response=response)
                 continue
@@ -80,6 +91,7 @@ class BraveSearch:
             return response.json()
 
         if last_error:
+            self.last_error = last_error
             raise last_error
         raise Exception("Brave Search API request failed.")
 
