@@ -13,13 +13,22 @@ import argparse
 from argparse import RawTextHelpFormatter
 from uuid import uuid4
 import os
+import sys
 
 from dotenv import load_dotenv
 
 from gpt_researcher import GPTResearcher
+from gpt_researcher.actions.retriever import get_retriever
+from gpt_researcher.config.config import Config
 from gpt_researcher.utils.enum import ReportType, ReportSource, Tone
 from backend.report_type import DetailedReport
 from backend.utils import write_md_to_pdf, write_md_to_word
+
+# Safeguard patterns:
+# - print the resolved config and credential presence before starting a run
+# - probe the first configured retriever before any LLM work starts
+# - fail fast on terminal runtime conditions instead of writing partial artifacts
+# - attach run metadata to outputs for postmortem debugging
 
 # =============================================================================
 # CLI
@@ -135,12 +144,64 @@ cli.add_argument(
 # Main
 # =============================================================================
 
+
+def _env_status(name: str) -> str:
+    return "present" if os.getenv(name) else "missing"
+
+
+def _log_resolved_config(cfg: Config) -> None:
+    print(
+        f"[CONFIG] retriever={cfg.retriever}, fast_llm={cfg.fast_llm}, "
+        f"smart_llm={cfg.smart_llm}, strategic_llm={cfg.strategic_llm}, "
+        f"embedding={cfg.embedding_model}"
+    )
+    print(
+        f"[CONFIG] BRAVE_API_KEY={_env_status('BRAVE_API_KEY')}, "
+        f"TAVILY_API_KEY={_env_status('TAVILY_API_KEY')}, "
+        f"OPENAI_API_KEY={_env_status('OPENAI_API_KEY')}, "
+        f"ANTHROPIC_API_KEY={_env_status('ANTHROPIC_API_KEY')}"
+    )
+
+
+async def _run_retriever_preflight(cfg: Config) -> None:
+    retriever_names = cfg.retrievers if isinstance(cfg.retrievers, list) else [cfg.retrievers]
+    first_retriever = retriever_names[0]
+    retriever_class = get_retriever(first_retriever)
+
+    if retriever_class is None:
+        print(f"[PREFLIGHT] Unknown retriever '{first_retriever}'.", file=sys.stderr)
+        sys.exit(1)
+
+    try:
+        retriever = retriever_class("test connectivity", query_domains=[])
+        results = await asyncio.to_thread(retriever.search, max_results=3)
+    except Exception as exc:
+        print(
+            f"[PREFLIGHT] Retriever probe failed for '{first_retriever}': {exc}",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    print(f"[PREFLIGHT] retriever={first_retriever} results={len(results)}")
+    if not results:
+        print(
+            f"[PREFLIGHT] Retriever '{first_retriever}' returned 0 results for "
+            "'test connectivity'. Aborting before any LLM calls.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+
 async def main(args):
     """
     Conduct research on the given query, generate the report, and write
     it as a markdown file to the output directory.
     """
     query_domains = args.query_domains.split(",") if args.query_domains else []
+    cfg = Config()
+
+    _log_resolved_config(cfg)
+    await _run_retriever_preflight(cfg)
 
     if args.report_type == 'detailed_report':
         detailed_report = DetailedReport(
