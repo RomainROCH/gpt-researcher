@@ -20,6 +20,7 @@ from dotenv import load_dotenv
 from gpt_researcher import GPTResearcher
 from gpt_researcher.actions.retriever import get_retriever
 from gpt_researcher.config.config import Config
+from gpt_researcher.exceptions import RetrievalFailureError
 from gpt_researcher.utils.enum import ReportType, ReportSource, Tone
 from backend.report_type import DetailedReport
 from backend.utils import write_md_to_pdf, write_md_to_word
@@ -149,6 +150,11 @@ def _env_status(name: str) -> str:
     return "present" if os.getenv(name) else "missing"
 
 
+def _abort_run(message: str) -> None:
+    print(message, file=sys.stderr)
+    sys.exit(1)
+
+
 def _log_resolved_config(cfg: Config) -> None:
     print(
         f"[CONFIG] retriever={cfg.retriever}, fast_llm={cfg.fast_llm}, "
@@ -169,27 +175,22 @@ async def _run_retriever_preflight(cfg: Config) -> None:
     retriever_class = get_retriever(first_retriever)
 
     if retriever_class is None:
-        print(f"[PREFLIGHT] Unknown retriever '{first_retriever}'.", file=sys.stderr)
-        sys.exit(1)
+        _abort_run(f"[PREFLIGHT] Unknown retriever '{first_retriever}'.")
 
     try:
         retriever = retriever_class("test connectivity", query_domains=[])
         results = await asyncio.to_thread(retriever.search, max_results=3)
     except Exception as exc:
-        print(
-            f"[PREFLIGHT] Retriever probe failed for '{first_retriever}': {exc}",
-            file=sys.stderr,
+        _abort_run(
+            f"[PREFLIGHT] Retriever probe failed for '{first_retriever}': {exc}"
         )
-        sys.exit(1)
 
     print(f"[PREFLIGHT] retriever={first_retriever} results={len(results)}")
     if not results:
-        print(
+        _abort_run(
             f"[PREFLIGHT] Retriever '{first_retriever}' returned 0 results for "
-            "'test connectivity'. Aborting before any LLM calls.",
-            file=sys.stderr,
+            "'test connectivity'. Aborting before any LLM calls."
         )
-        sys.exit(1)
 
 
 async def main(args):
@@ -203,47 +204,52 @@ async def main(args):
     _log_resolved_config(cfg)
     await _run_retriever_preflight(cfg)
 
-    if args.report_type == 'detailed_report':
-        detailed_report = DetailedReport(
-            query=args.query,
-            query_domains=query_domains,
-            report_type="research_report",
-            report_source="web_search",
+    try:
+        if args.report_type == 'detailed_report':
+            detailed_report = DetailedReport(
+                query=args.query,
+                query_domains=query_domains,
+                report_type="research_report",
+                report_source="web_search",
+            )
+
+            report = await detailed_report.run()
+        else:
+            # Convert the simple keyword to the full Tone enum value
+            tone_map = {
+                "objective": Tone.Objective,
+                "formal": Tone.Formal,
+                "analytical": Tone.Analytical,
+                "persuasive": Tone.Persuasive,
+                "informative": Tone.Informative,
+                "explanatory": Tone.Explanatory,
+                "descriptive": Tone.Descriptive,
+                "critical": Tone.Critical,
+                "comparative": Tone.Comparative,
+                "speculative": Tone.Speculative,
+                "reflective": Tone.Reflective,
+                "narrative": Tone.Narrative,
+                "humorous": Tone.Humorous,
+                "optimistic": Tone.Optimistic,
+                "pessimistic": Tone.Pessimistic
+            }
+
+            researcher = GPTResearcher(
+                query=args.query,
+                query_domains=query_domains,
+                report_type=args.report_type,
+                report_source=args.report_source,
+                tone=tone_map[args.tone],
+                encoding=args.encoding
+            )
+
+            await researcher.conduct_research()
+            report = await researcher.write_report()
+    except RetrievalFailureError as exc:
+        _abort_run(
+            "[RETRIEVAL] Aborting after 3 consecutive empty retrieval steps. "
+            f"Last queries: {', '.join(exc.failed_queries)}"
         )
-
-        report = await detailed_report.run()
-    else:
-        # Convert the simple keyword to the full Tone enum value
-        tone_map = {
-            "objective": Tone.Objective,
-            "formal": Tone.Formal,
-            "analytical": Tone.Analytical,
-            "persuasive": Tone.Persuasive,
-            "informative": Tone.Informative,
-            "explanatory": Tone.Explanatory,
-            "descriptive": Tone.Descriptive,
-            "critical": Tone.Critical,
-            "comparative": Tone.Comparative,
-            "speculative": Tone.Speculative,
-            "reflective": Tone.Reflective,
-            "narrative": Tone.Narrative,
-            "humorous": Tone.Humorous,
-            "optimistic": Tone.Optimistic,
-            "pessimistic": Tone.Pessimistic
-        }
-
-        researcher = GPTResearcher(
-            query=args.query,
-            query_domains=query_domains,
-            report_type=args.report_type,
-            report_source=args.report_source,
-            tone=tone_map[args.tone],
-            encoding=args.encoding
-        )
-
-        await researcher.conduct_research()
-
-        report = await researcher.write_report()
 
     # Write the report to markdown file
     task_id = str(uuid4())
