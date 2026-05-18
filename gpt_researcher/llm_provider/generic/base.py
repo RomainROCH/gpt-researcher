@@ -56,6 +56,12 @@ NO_SUPPORT_TEMPERATURE_MODELS = [
     "gpt-5-mini",
 ]
 
+ANTHROPIC_DEPRECATED_SAMPLING_MODELS = (
+    "opus-4-7",
+    "sonnet-4-7",
+    "haiku-4-7",
+)
+
 SUPPORT_REASONING_EFFORT_MODELS = [
     "o3-mini",
     "o3-mini-2025-01-31",
@@ -109,6 +115,15 @@ class GenericLLMProvider:
         elif provider == "anthropic":
             _check_pkg("langchain_anthropic")
             from langchain_anthropic import ChatAnthropic
+
+            # Anthropic deprecated sampling params for Claude 4.7+ models.
+            if any(
+                pattern in (kwargs.get("model", "") or "")
+                for pattern in ANTHROPIC_DEPRECATED_SAMPLING_MODELS
+            ):
+                kwargs.pop("temperature", None)
+                kwargs.pop("top_p", None)
+                kwargs.pop("top_k", None)
 
             llm = ChatAnthropic(**kwargs)
         elif provider == "azure_openai":
