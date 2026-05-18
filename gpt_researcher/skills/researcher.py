@@ -820,9 +820,10 @@ class ResearchConductor:
                 # Separate results that already have content from those needing scraping
                 for result in search_results:
                     url = result.get("href") or result.get("url")
-                    raw_content = result.get("raw_content") or result.get("body")
+                    raw_content = result.get("raw_content")
                     if url and raw_content and len(raw_content) > 100:
-                        # Retriever already fetched full content (e.g. PubMed Central)
+                        # Only raw_content signals that a retriever already fetched the full page.
+                        # body is snippet-sized text for most web retrievers and still needs scraping.
                         prefetched_content.append({
                             "url": url,
                             "raw_content": raw_content,
@@ -875,7 +876,7 @@ class ResearchConductor:
         if self.researcher.vector_store:
             self.researcher.vector_store.load(scraped_content)
 
-        return scraped_content, len(new_search_urls) + len(prefetched_content)
+        return scraped_content, len(scraped_content)
 
     async def _search(self, retriever, query):
         """
