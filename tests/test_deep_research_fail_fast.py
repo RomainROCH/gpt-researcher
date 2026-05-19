@@ -9,6 +9,8 @@ from gpt_researcher.utils.enum import Tone
 
 class FailingNestedResearcher:
     def __init__(self, *args, **kwargs):
+        self.budget_state = kwargs.get("budget_state")
+        self.research_costs = 0.0
         self.visited_urls = set()
         self.research_sources = []
 
@@ -31,6 +33,8 @@ class DeepResearchFailFastTests(unittest.IsolatedAsyncioTestCase):
             visited_urls=set(),
             mcp_configs=None,
             mcp_strategy=None,
+            budget_state={"max_cost_usd": 1.0, "total_cost_usd": 0.0},
+            research_costs=0.0,
         )
         skill = DeepResearchSkill(parent_researcher)
         skill.generate_search_queries = AsyncMock(
