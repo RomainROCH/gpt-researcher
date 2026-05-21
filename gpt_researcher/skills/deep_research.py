@@ -8,6 +8,7 @@ from gpt_researcher.llm_provider.generic.base import ReasoningEfforts
 from ..utils.llm import create_chat_completion
 from ..utils.enum import ReportType, ReportSource, Tone
 from ..actions.query_processing import get_search_results
+from ..exceptions import RetrievalFailureError
 
 logger = logging.getLogger(__name__)
 
@@ -291,6 +292,8 @@ Format each question on a new line starting with 'Question: '"""}
                         'sources': sources if sources else []
                     }
 
+                except RetrievalFailureError:
+                    raise
                 except Exception as e:
                     import traceback
                     error_details = traceback.format_exc()
@@ -299,8 +302,15 @@ Format each question on a new line starting with 'Question: '"""}
                     return None
 
         # Process queries concurrently with limit
-        tasks = [process_query(query) for query in serp_queries]
-        results = await asyncio.gather(*tasks)
+        tasks = [asyncio.create_task(process_query(query)) for query in serp_queries]
+        try:
+            results = await asyncio.gather(*tasks)
+        except BaseException:
+            for task in tasks:
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            raise
         results = [r for r in results if r is not None]
 
         # Update breadth progress based on successful queries
