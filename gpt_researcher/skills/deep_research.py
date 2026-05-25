@@ -253,6 +253,9 @@ class DeepResearchSkill:
         self.research_sources = []  # Track all research sources
         self.context = []  # Track all context
 
+    def _cost_callback(self):
+        return self.researcher.add_costs if hasattr(self.researcher, "add_costs") else None
+
     async def generate_search_queries(self, query: str, num_queries: int = 3) -> List[Dict[str, str]]:
         """Generate SERP queries for research"""
         messages = [
@@ -281,7 +284,7 @@ class DeepResearchSkill:
             model=self.researcher.cfg.strategic_llm_model,
             reasoning_effort=self.researcher.cfg.reasoning_effort,
             temperature=0.4,
-            cost_callback=self.researcher.add_costs,
+            cost_callback=self._cost_callback(),
         )
 
         return parse_search_queries_response(response, num_queries)
@@ -335,7 +338,7 @@ Return ONLY a JSON object using this exact schema:
             model=self.researcher.cfg.strategic_llm_model,
             reasoning_effort=ReasoningEfforts.High.value,
             temperature=0.4,
-            cost_callback=self.researcher.add_costs,
+            cost_callback=self._cost_callback(),
         )
 
         return parse_follow_up_questions_response(response, num_questions)
@@ -368,7 +371,7 @@ Return ONLY a JSON object using this exact schema:
             temperature=0.4,
             reasoning_effort=ReasoningEfforts.High.value,
             max_tokens=1000,
-            cost_callback=self.researcher.add_costs,
+            cost_callback=self._cost_callback(),
         )
 
         return parse_research_results_response(response, num_learnings)
